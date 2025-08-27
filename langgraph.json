@@ -1,0 +1,12 @@
+{
+    "dependencies": [
+        "langchain_openai",
+        "./your_package"
+    ],
+    "graphs": {
+        "rewoo": "./rewoo_agent.py:app",
+        "react_planner": "./react_planner_agent.py:graph",
+        "kimi_rewoo_react": "./kimi_rewoo_react.py:get_graph"
+    },
+    "env": "./.env"
+}
