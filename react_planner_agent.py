@@ -4,15 +4,37 @@ import re
 from typing import Annotated, List, Sequence, TypedDict
 from langchain_core.messages import BaseMessage, SystemMessage, ToolMessage
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
-from langchain_tavily import TavilySearch
 from langgraph.graph import END, StateGraph, START
 from langgraph.graph.message import add_messages
+from langchain_core.messages import HumanMessage
 
-from dotenv import load_dotenv
-# Load environment variables from .env file
-load_dotenv()
+import logging
+
+# Create logger
+logger = logging.getLogger("planner")
+logger.setLevel(logging.DEBUG)  # capture everything
+
+# File handler
+file_handler = logging.FileHandler("react_planner.log", mode="a", encoding="utf-8")
+file_handler.setLevel(logging.DEBUG)
+
+# Console handler
+console_handler = logging.StreamHandler()
+console_handler.setLevel(logging.INFO)
+
+# Formatter
+formatter = logging.Formatter("%(asctime)s [%(levelname)s] %(name)s - %(message)s")
+file_handler.setFormatter(formatter)
+console_handler.setFormatter(formatter)
+
+# Remove old handlers (avoid duplicates)
+if logger.handlers:
+    logger.handlers.clear()
+
+# Add both handlers
+logger.addHandler(file_handler)
+logger.addHandler(console_handler)
 
 # Set API keys if not already set
 def _set_if_undefined(var: str):
@@ -46,112 +68,158 @@ model = ChatOpenAI(
     streaming=True,
 )
 
-# Define tools for the ReAct agent
-tavily_search = TavilySearch()
 
-@tool
-def llm_reason(input: str):
-    """Use the LLM for general reasoning or world knowledge."""
-    return model.invoke(input).content
+# ===================
+# Agents description
+# ===================
+from react_agents import reasoning_agent, search_agent
+agents_mapper = {
+    "search_agent": search_agent,
+    "reasoning_agent": reasoning_agent
+}
+agents_desc = [
+    {
+        "name": "search_agent",
+        "description": (
+            "Useful for retrieving up-to-date or factual information from the internet.\n"
+            "Takes a natural language query as input and returns a concise, relevant answer.\n"
+            "Best used when external knowledge beyond the current context is required."
+        )
+    },
+    {
+        "name": "reasoning_agent",
+        "description": (
+            "Useful for logical reasoning, consistency checks, and validation of information.\n"
+            "Takes a statement or evidence as input and produces a structured, concise reasoning output.\n"
+            "Best used when critical thinking, inference, or verification is needed."
+        )
+    }
+]
 
-react_tools = [tavily_search, llm_reason]
-react_tools_by_name = {tool.name: tool for tool in react_tools}
-model_with_tools = model.bind_tools(react_tools)
+def format_agent_desc(agent_desc):
+    lines = []
+    for agent in agent_desc:
+        lines.append(f"{agent['name']}:\n- {agent['description']}\n")
+    return "\n".join(lines)
 
-# Define the ReAct agent as a tool for ReWOO
-@tool
-def react_agent(plan_step: str):
-    """ReAct agent that executes a plan step using available tools (tavily_search, llm_reason)."""
-    system_content = f"""You are a ReAct agent tasked with executing the following plan step: 
-{plan_step}
-
-Reason step by step to complete this step. Use the tools (tavily_search or llm_reason) when needed. If you can answer directly, do so. Output your final thought or tool result."""
-    system_msg = SystemMessage(content=system_content)
-    response = model_with_tools.invoke([system_msg])
-    
-    # Handle tool calls if present
-    if response.tool_calls:
-        for tool_call in response.tool_calls:
-            tool_name = tool_call["name"]
-            tool_args = tool_call["args"]
-            tool_result = react_tools_by_name[tool_name].invoke(tool_args)
-            return tool_result
-    return response.content
-
-# ReWOO's only tool is the ReAct agent
-rewoo_tools = [react_agent]
-rewoo_tools_by_name = {tool.name: tool for tool in rewoo_tools}
-rewoo_model = model.bind_tools(rewoo_tools)
-
+formatted_agents_desc = format_agent_desc(agents_desc)
 # Planner prompt (ReWOO, modified to use react_agent as the only tool)
-planner_prompt = """For the following task, create a step-by-step plan to solve the problem. For each plan, indicate \
-that the react_agent tool will be used with the specific plan step as input. Store the evidence in a \
-variable #E that can be called by later steps. (Plan, #E1, Plan, #E2, Plan, ...)
+planner_prompt = """You are the Planner in a ReActPlanner pipeline.
+Do NOT execute any tools. Produce a step-by-step PLAN only.
+For each step:
+- Describe the action concisely (1–2 lines).
+- Select exactly ONE agent from the list.
+- Provide the exact INPUT you would pass to that agent.
+- Allocate ONE evidence placeholder (#E1, #E2, …) that will hold the result AFTER execution.
+- Optionally reference prior placeholders in later inputs.
 
-Tool:
-(1) react_agent[plan_step]: A ReAct agent that executes the given plan step using its own reasoning or tools \
-(tavily_search for web searches, llm_reason for general reasoning). The input should be a clear instruction or query \
-for the ReAct agent to process.
+You have access to the following agents:
+{agents_desc}
 
-For example,
+Constraints:
+- One #E per Plan, strictly increasing (#E1, #E2, …).
+- Do not include any observations or results—placeholders only.
+- Use the exact output format below, no extra prose.
+
+Output format (repeat per step):
+<plan>short description</plan>
+<evidence id="#Ek">agent_name[Input]</evidence>
+
+Example plan with 2 agents: internet_search_agent (Retrieve up-to-date or factual information from the web) & reasoning_agent (Perform logical reasoning, consistency checks, and validation of evidence.)
+
 Task: Find the capital city of France.
-Plan: Use the ReAct agent to determine the capital city of France. #E1 = react_agent[What is the capital city of France?]
-Plan: Confirm the result is correct. #E2 = react_agent[Is #E1 the correct capital city of France?]
 
-Begin! 
-Describe your plans with rich details. Each Plan should be followed by only one #E.
+<plan>Retrieve the capital city of France from a reliable source.</plan>
+<evidence id="#E1">internet_search_agent[What is the capital city of France?]</evidence>
+
+<plan>Sanity-check the retrieved answer for correctness.</plan>
+<evidence id="#E2">reasoning_agent[Is #E1 consistent with verified encyclopedic sources?]</evidence>
+
+Begin. Describe plans concisely, one #E per Plan.
 
 Task: {task}"""
+
 
 # Planner chain and node
 planner_template = ChatPromptTemplate.from_template(planner_prompt)
 planner = planner_template | model
 
 def get_plan(state: ReWOOState):
+    logger.debug("State:\n%s", state)
+    logger.info("Planner started")
+
     task = state["task"]
-    result = planner.invoke({"task": task})
-    regex_pattern = r"Plan:\s*(.+)\s*(#E\d+)\s*=\s*(\w+)\s*\[([^\]]+)\]"
+    logger.info("Received task: %s", task)
+
+    result = planner.invoke({
+        "task": task, 
+        "agents_desc": formatted_agents_desc
+    })
+    logger.debug("Planner raw output:\n%s", result.content)
+
+    regex_pattern = r"<plan>(.*?)</plan>\s*<evidence id=\"(#E\d+)\">(.*?)\[(.*?)\]</evidence>"
     matches = re.findall(regex_pattern, result.content)
+    if not matches:
+        logger.warning("No steps matched for task: %s", task)
+        
     return {"plan_string": result.content, "steps": matches}
 
-# ReWOO agent node (orchestrates using react_agent as the only tool)
-def rewoo_agent(state: ReWOOState):
-    plan_string = state["plan_string"]
-    system_content = f"""You are a ReWOO agent that orchestrates task-solving using a step-by-step plan. 
-Your only tool is the ReAct agent, which you call to execute each plan step. 
-Current plan: 
-{plan_string}
-
-Follow the plan step by step. For each step, call the react_agent tool with the appropriate input. 
-If you have enough information to solve the task, output the final thought without tool calls."""
-    system_msg = SystemMessage(content=system_content)
-    response = rewoo_model.invoke([system_msg] + state["messages"])
-    return {"messages": [response]}
 
 # Tool node (handles calls to react_agent)
-def tool_node(state: ReWOOState):
-    outputs = []
-    last_message = state["messages"][-1]
-    for tool_call in last_message.tool_calls:
-        tool_name = tool_call["name"]
-        tool_args = tool_call["args"]
-        tool_result = rewoo_tools_by_name[tool_name].invoke(tool_args)
-        outputs.append(
-            ToolMessage(
-                content=str(tool_result),
-                name=tool_name,
-                tool_call_id=tool_call["id"],
+def _get_current_task(state: ReWOOState):
+    if "results" not in state or state["results"] is None:
+        return 1
+    if len(state["results"]) == len(state["steps"]):
+        return None
+    else:
+        return len(state["results"]) + 1
+    
+async def tool_execution(state: ReWOOState):
+    """Worker node that executes the tools of a given plan."""
+    try:
+        _step = _get_current_task(state)
+        _, step_name, agent_name, agent_input = state["steps"][_step - 1]
+
+        logger.info(f"Executing step {_step}: {step_name} with agent {agent_name}")
+        logger.debug(f"Initial agent_input: {agent_input}")
+
+        _results = (state.get("results") or {})
+
+        # Replace placeholders in input with past results
+        for k, v in _results.items():
+            agent_input = agent_input.replace(k, v)
+
+        logger.debug(f"Resolved agent_input after substitutions: {agent_input}")
+
+        if agent_name in agents_mapper:
+            result = await agents_mapper[agent_name].ainvoke(
+                {"messages": [HumanMessage(content=agent_input)]}
             )
-        )
-    return {"messages": outputs}
+
+            logger.info(f"Agent {agent_name} produced result for step {step_name}:\n{result}")
+        else:
+            logger.error(f"Unknown agent: {agent_name}")
+            raise ValueError(f"Unknown agent: {agent_name}")
+        # TODO: handle result["messages"][-1] not AIMessage instance
+        _results[step_name] = str(result["messages"][-1].content.strip())
+
+        logger.debug(f"Updated results: {_results}")
+
+        return {"results": _results}
+
+    except Exception as e:
+        logger.exception(f"Error during tool_execution: {e}")
+        raise
 
 # Conditional edge: decide if to continue or solve
-def should_continue(state: ReWOOState):
-    last_message = state["messages"][-1]
-    if last_message.tool_calls:
-        return "tools"
+def _route(state):
+    _step = _get_current_task(state)
+    if _step is None:
+        # We have executed all tasks
+        return "solver"
     else:
-        return "solve"
+        # We are still executing tasks, loop back to the "tool" node
+        return "tools"
 
 # Solver prompt (uses evidence from react_agent results)
 solver_prompt = """Solve the following task or problem. You have a step-by-step plan and \
@@ -179,19 +247,20 @@ def solve(state: ReWOOState):
 # Build the graph
 workflow = StateGraph(state_schema=ReWOOState)
 workflow.add_node("planner", get_plan)
-workflow.add_node("rewoo_agent", rewoo_agent)
-workflow.add_node("tools", tool_node)
-workflow.add_node("solve", solve)
+workflow.add_node("tools", tool_execution)
+workflow.add_node("solver", solve)
 
 workflow.add_edge(START, "planner")
-workflow.add_edge("planner", "rewoo_agent")
+workflow.add_edge("planner", "tools")
 workflow.add_conditional_edges(
-    "rewoo_agent",
-    should_continue,
-    {"tools": "tools", "solve": "solve"}
+    "tools",
+    _route,
+    {
+        "tools": "tools", 
+        "solver": "solver"
+    }
 )
-workflow.add_edge("tools", "rewoo_agent")
-workflow.add_edge("solve", END)
+workflow.add_edge("solver", END)
 
 # Compile the graph
 graph = workflow.compile()

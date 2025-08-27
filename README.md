@@ -1,8 +1,20 @@
+
 # ReWOO Agent with LangGraph
 
 This repository implements a Reasoning without Observation (ReWOO) agent using LangGraph. The ReWOO architecture combines a multi-step planner with variable substitution to enhance tool usage efficiency, improving upon traditional ReACT-style agent architectures.
 
 ## Overview
+
+```.env
+TAVILY_API_KEY=
+OPENAI_BASE_URL=
+OPENAI_API_KEY=
+```
+
+use the following command:
+```bash
+BG_JOB_ISOLATED_LOOPS=true langgraph dev --host localhost
+```
 
 The ReWOO agent consists of three main components:
 1. **Planner**: Generates a step-by-step plan with tool calls and variable substitutions
