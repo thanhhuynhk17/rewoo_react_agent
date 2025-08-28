@@ -53,8 +53,7 @@ For improved debugging and monitoring, consider using **LangSmith** to track Lan
 The graph state is a shared dictionary updated by each node. It includes the task, plan, steps, results, and final result.
 
 ```python
-from typing import List
-from typing_extensions import TypedDict
+from typing import List, TypedDict
 
 class ReWOO(TypedDict):
     task: str

@@ -1,7 +1,6 @@
-
 # ReWOO Agent with LangGraph
 
-This repository implements a Reasoning without Observation (ReWOO) agent using LangGraph. The ReWOO architecture combines a multi-step planner with variable substitution to enhance tool usage efficiency, improving upon traditional ReACT-style agent architectures.
+This repository implements a Reasoning without Observation (ReWOO) agent using LangGraph that combines ReWOO planning with React agents for execution.
 
 ## Overview
 
@@ -11,21 +10,21 @@ OPENAI_BASE_URL=
 OPENAI_API_KEY=
 ```
 
-use the following command:
+use the following command to run the agent:
 ```bash
 BG_JOB_ISOLATED_LOOPS=true langgraph dev --host localhost
 ```
 
 The ReWOO agent consists of three main components:
 1. **Planner**: Generates a step-by-step plan with tool calls and variable substitutions
-2. **Executor**: Executes the specified tools with provided arguments
-3. **Solver**: Generates the final answer based on tool observations
+2. **Executor**: Executes React agents based on the plan
+3. **Solver**: Generates the final answer based on agent results
 
 ## Features
 
 - Reduced token consumption and execution time through single-pass planning
 - Variable substitution for efficient tool usage
-- Multi-tool support (Google search and LLM reasoning)
+- Multi-agent support (Google search and LLM reasoning)
 - LangGraph-based implementation for easy deployment and extension
 
 ## Installation
@@ -48,26 +47,51 @@ pip install -r requirements.txt
    python config.py
    ```
 
-## Usage
-
-```python
-from rewoo_agent import app
-
-task = "What is the exact hometown of the 2024 Men's Australian Open winner?"
-result = app.invoke({"task": task})
-print(result["result"])
-```
-
-## Architecture
-
-The ReWOO agent follows this workflow:
-1. **Planning Phase**: The planner creates a plan with steps and variable references
-2. **Execution Phase**: Tools are executed in sequence based on the plan
-3. **Solving Phase**: The solver generates the final answer using all evidence
-
 ## Example Output
 
-For the task "What is the exact hometown of the 2024 Men's Australian Open winner?", the agent will:
-1. Create a plan with steps to find the winner and their hometown
-2. Execute search tools to gather information
+For the task "cách setup tailwind với reactjs", the agent will:
+1. Create a plan with steps to find Tailwind CSS setup instructions for React.js
+2. Execute search agents to gather information
 3. Generate the final answer
+
+The final output is:
+
+1. Tạo dự án CRA (nếu chưa có):  
+   npx create-react-app my-project && cd my-project
+
+2. Cài đặt Tailwind và CRACO:  
+   npm install -D tailwindcss@latest @craco/craco  
+   npx tailwindcss init
+
+3. Cấu hình tailwind.config.js:  
+   module.exports = {  
+     content: ["./src/**/*.{js,jsx,ts,tsx}"],  
+     theme: { extend: {} },  
+     plugins: [],  
+   };
+
+4. Thêm chỉ thị Tailwind vào src/index.css:  
+   @tailwind base;  
+   @tailwind components;  
+   @tailwind utilities;
+
+5. Cấu hình CRACO (craco.config.js):  
+   module.exports = {  
+     style: {  
+       postcss: {  
+         plugins: { tailwindcss: {} },  
+       },  
+     },  
+   };
+
+6. Cập nhật scripts trong package.json:  
+   "scripts": {  
+     "start": "craco start",  
+     "build": "craco build",  
+     "test": "craco test"  
+   }
+
+7. Khởi động ứng dụng:  
+   npm start
+
+⚠️ Lưu ý: CRA hỗ trợ PostCSS hạn chế. Nên dùng Vite để tích hợp Tailwind tốt hơn.

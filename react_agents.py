@@ -36,6 +36,34 @@ search_prompt = """You are an internet search agent.
 If the answer is uncertain, say so explicitly.
 """
 
+# ===================
+# Agents description
+# ===================
+agents_desc = [
+    {
+        "name": "search_agent",
+        "description": (
+            "Useful for retrieving up-to-date or factual information from the internet.\n"
+            "Takes a natural language query as input and returns a concise, relevant answer.\n"
+            "Best used when external knowledge beyond the current context is required."
+        )
+    },
+    {
+        "name": "reasoning_agent",
+        "description": (
+            "Useful for logical reasoning, consistency checks, and validation of information.\n"
+            "Takes a statement or evidence as input and produces a structured, concise reasoning output.\n"
+            "Best used when critical thinking, inference, or verification is needed."
+        )
+    }
+]
+
+def format_agent_desc(agent_desc):
+    lines = []
+    for agent in agent_desc:
+        lines.append(f"{agent['name']}:\n- {agent['description']}\n")
+    return "\n".join(lines)
+
 # --- Create ReAct Agents with system prompts ---
 reasoning_agent = create_react_agent(
     model,

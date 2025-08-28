@@ -32,3 +32,31 @@ def generate_tool_prompt(
         f"Parameters:\n{parameters}\n\n"
     )
     return prompt
+
+from typing import List
+from utilities.schemas import ReWOOState  # now Pydantic models
+
+def render_step_for_prompt(steps, results=None):
+    """
+    Return a list of formatted strings, one per ReWOOStep,
+    combining step metadata with any available results.
+    """
+    rendered: List[str] = []
+    for step in steps: # Pydantic attribute access
+        if results:
+            result = results.get(step.step_name)
+        else:
+            result = None
+        block = (
+            f"Step {step.step_name}: Selected '{step.agent_name}' to handle this task.\n"
+            f"Task: {step.task}\n"
+            f"Input: {step.agent_input}\n"
+            f'Status: {"completed" if step.completed else "not completed"}'
+        )
+        if result and (not step.completed):
+            block += f"\nTask failed, Result: {result}\n"
+        # else:
+        #     block += "\nNote: pending for execution\n"
+
+        rendered.append(block)
+    return "\n\n".join(rendered)
