@@ -4,7 +4,8 @@
         "./your_package"
     ],
     "graphs": {
-        "react_planner": "./react_planner_agent.py:graph"
+        "react_planner": "./react_planner_agent.py:graph",
+        "search_agent": "./sub_agents/react_agents.py:search_agent"
     },
     "env": "./.env"
 }

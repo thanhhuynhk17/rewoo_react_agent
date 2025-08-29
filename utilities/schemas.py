@@ -18,6 +18,7 @@ class ReWOOStep(BaseModel):
 # ----------------------------------------------------------------------
 class ReWOOState(TypedDict):
     task: str
+    origin_task: str
     plan_string: str
     steps: List[ReWOOStep]                       # <-- now strongly typed
     messages: Annotated[Sequence[BaseMessage], add_messages]
